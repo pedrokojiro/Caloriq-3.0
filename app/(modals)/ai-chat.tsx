@@ -173,9 +173,9 @@ export default function AIChatModal() {
   return (
     <BaseScreen edges={['top', 'bottom', 'left', 'right']} style={{ backgroundColor: colors.bgApp }}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.keyboardView}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 44 : 0}
+        keyboardVerticalOffset={0}
       >
         {/* Header */}
         <View style={[styles.header, { backgroundColor: colors.bgCard, borderBottomColor: colors.borderColor }]}>
@@ -208,6 +208,7 @@ export default function AIChatModal() {
         {/* Messages Stream */}
         <ScrollView
           ref={scrollRef}
+          onLayout={() => scrollRef.current?.scrollToEnd({ animated: false })}
           style={styles.messageScroll}
           contentContainerStyle={styles.messageContent}
           showsVerticalScrollIndicator={false}
@@ -261,13 +262,14 @@ export default function AIChatModal() {
                 <View
                   style={[
                     styles.messageBubble,
-                    isBot && styles.botMessageBubble,
+                    { maxWidth: Math.max(80, Math.min(width - 40, 800) - (isBot ? 52 : 36)) },
                     isBot
                       ? [styles.botBubble, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]
                       : [styles.userBubble, { backgroundColor: globalColors.primary }],
                   ]}
                 >
                   <Text
+                    textBreakStrategy="simple"
                     style={[
                       styles.messageText,
                       isBot ? { color: colors.textMain } : { color: '#FFFFFF' },
@@ -323,7 +325,8 @@ export default function AIChatModal() {
             placeholder="Pergunte algo sobre sua dieta..."
             placeholderTextColor={colors.textLight}
             style={[styles.textInput, { color: colors.textMain, backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}
-            onSubmitEditing={handleSend}
+            multiline
+            submitBehavior="newline"
             maxLength={2000}
           />
           <Pressable
@@ -501,7 +504,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    maxWidth: '88%',
+    minHeight: 44,
     minWidth: 72,
     flexShrink: 1,
     ...Platform.select({
@@ -515,9 +518,6 @@ const styles = StyleSheet.create({
         elevation: 1,
       },
     }),
-  },
-  botMessageBubble: {
-    maxWidth: '80%',
   },
   messageAvatar: {
     width: 30,
@@ -541,8 +541,8 @@ const styles = StyleSheet.create({
   },
   messageText: {
     fontSize: 14,
-    lineHeight: 20,
-    flexShrink: 0,
+    lineHeight: 21,
+    alignSelf: 'stretch',
   },
   messageTime: {
     minWidth: 36,
@@ -569,7 +569,9 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 14,
     borderWidth: 1.5,
-    height: 48,
+    minHeight: 48,
+    maxHeight: 110,
+    paddingVertical: 10,
     paddingHorizontal: 16,
     fontSize: 14,
   },

@@ -1,6 +1,7 @@
 services:
   - type: web
     name: caloriq-api
+    branch: fix/apresentacao-final
     runtime: node
     plan: free
     buildCommand: npm ci

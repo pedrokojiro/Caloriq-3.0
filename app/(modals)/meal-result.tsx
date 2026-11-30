@@ -1,5 +1,6 @@
+import { createId } from '../../src/utils/id';
 import React from 'react';
-import { StyleSheet, Text, View, ScrollView, Pressable, Platform } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable, Alert, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAppState } from '../../src/hooks/useAppState';
@@ -10,6 +11,9 @@ import { Image } from 'expo-image';
 import { triggerHaptic } from '../../src/utils/haptics';
 
 export default function MealResultModal() {
+  const [draftId] = React.useState(createId);
+  const [saving, setSaving] = React.useState(false);
+  const saveLock = React.useRef(false);
   const router = useRouter();
   const params = useLocalSearchParams();
   const { colors, globalColors, theme } = useTheme();
@@ -65,13 +69,21 @@ export default function MealResultModal() {
     };
   }, [scannedDataStr, foodName]);
 
-  const handleSave = () => {
-    // Add the meal to the global state history
-    addMeal(mealData);
-    void triggerHaptic('success');
-    // Go back to the dashboard index
-    router.dismissAll();
-    router.replace('/(tabs)');
+  const handleSave = async () => {
+    if (saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      await addMeal(mealData, draftId);
+      void triggerHaptic('success');
+      router.dismissAll();
+      router.replace('/(tabs)');
+    } catch (error) {
+      Alert.alert('Não foi possível salvar', error instanceof Error ? error.message : 'Tente novamente.');
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   };
 
   const handleAdjust = () => {
@@ -110,7 +122,7 @@ export default function MealResultModal() {
               <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
             </Pressable>
             <Text style={styles.headerTitle}>Resultado da análise</Text>
-            <Pressable onPress={handleAdjust} style={styles.editBtnTextContainer}>
+            <Pressable disabled={saving} onPress={handleAdjust} style={styles.editBtnTextContainer}>
               <Text style={styles.editBtnText}>Editar</Text>
             </Pressable>
           </View>
@@ -204,6 +216,7 @@ export default function MealResultModal() {
           <View style={styles.actionsPanel}>
             <Button
               title="Salvar refeição"
+              loading={saving}
               onPress={handleSave}
               variant="primary"
               style={styles.saveBtn}
@@ -211,7 +224,7 @@ export default function MealResultModal() {
             />
             <Button
               title="Alterar manualmente"
-              onPress={handleAdjust}
+              disabled={saving} onPress={handleAdjust}
               variant="secondary"
               style={styles.adjustBtn}
               icon={<Ionicons name="create-outline" size={18} color={colors.textMain} />}

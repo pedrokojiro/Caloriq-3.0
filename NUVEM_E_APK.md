@@ -1,9 +1,9 @@
 # CaloriQ na nuvem e em APK
 
-## Publicar a versão 1.4.2 para a apresentação
+## Publicar a versão 1.4.3 para a apresentação
 
 1. Envie a branch `fix/apresentacao-final` ao GitHub e publique o mesmo commit no serviço existente do Render. Confira no painel qual branch alimenta o deploy. O comando de inicialização do repositório já executa a migração.
-2. Abra `https://caloriq-api-j61f.onrender.com/health`. Esta versão responde com `version: "1.4.2"`, `database: "connected"`, `googleConfigured` e `passwordResetConfigured`. Os dois últimos campos indicam configuração local do servidor. A confirmação de entrega e de identidade depende dos provedores externos.
+2. Abra `https://caloriq-api-j61f.onrender.com/health`. Esta versão responde com `version: "1.4.3"`, `database: "connected"`, `googleConfigured` e `passwordResetConfigured`. Os dois últimos campos indicam configuração local do servidor. A confirmação de entrega e de identidade depende dos provedores externos.
 3. Gere o APK com `npx eas-cli build --platform android --profile preview` no mesmo commit. O perfil inclui a URL da API e o Client ID Web. Confira a SHA-1 do certificado que assina esse APK no cliente Android do Google Cloud e instale o APK no aparelho da apresentação.
 4. No celular, confira o texto dos campos e botões ao digitar e ao enviar. Teste o Google com uma conta nova e ao entrar novamente. Peça um código para uma conta CaloriQ com caixa de e-mail acessível, redefina a senha e entre com a nova senha.
 5. No scanner, permita a câmera e fotografe uma refeição até aparecer o resultado. Volte ao scanner e repita pela galeria. Se a câmera integrada estiver indisponível, o botão de captura oferece a câmera do aparelho.

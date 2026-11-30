@@ -114,13 +114,13 @@ export default function ScannerScreen() {
     }).start();
   }, [isProcessing, processingEntrance]);
 
-  const analyzeImage = async (uri: string, base64: string | null) => {
+  const analyzeImage = async (uri: string, width: number, height: number) => {
     setImageUri(uri);
     setIsProcessing(true);
     setProcessingStep(0);
     try {
       setTimeout(() => setProcessingStep(1), 450);
-      const analysisResult = await analyzeMealImage(uri, base64, 'refeição fotografada');
+      const analysisResult = await analyzeMealImage(uri, width, height, 'refeição fotografada');
       setProcessingStep(2);
       void triggerHaptic('success');
       setTimeout(() => {
@@ -160,12 +160,11 @@ export default function ScannerScreen() {
         const result = await ImagePicker.launchCameraAsync({
           mediaTypes: ['images'],
           quality: PHOTO_QUALITY,
-          base64: true,
         });
         if (session === cameraSession.current && !result.canceled) {
           const asset = result.assets[0];
           if (!asset?.uri) throw new Error('A câmera não retornou uma foto.');
-          await analyzeImage(asset.uri, asset.base64 ?? null);
+          await analyzeImage(asset.uri, asset.width, asset.height);
         }
         return;
       }
@@ -180,12 +179,12 @@ export default function ScannerScreen() {
         timer = setTimeout(() => reject(new Error('A captura demorou demais.')), CAMERA_TIMEOUT_MS);
       });
       const photo = await Promise.race([
-        camera?.takePictureAsync({ quality: PHOTO_QUALITY, base64: true }),
+        camera?.takePictureAsync({ quality: PHOTO_QUALITY }),
         timeout,
       ]).finally(() => clearTimeout(timer));
       if (session !== cameraSession.current) return;
       if (!photo?.uri) throw new Error('A câmera não retornou uma foto.');
-      await analyzeImage(photo.uri, photo.base64 ?? null);
+      await analyzeImage(photo.uri, photo.width, photo.height);
     } catch {
       if (session !== cameraSession.current) return;
       setCameraReady(false);
@@ -211,12 +210,11 @@ export default function ScannerScreen() {
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.55,
-      base64: true,
     });
     if (!result.canceled && result.assets[0]) {
       void triggerHaptic('selection');
       const asset = result.assets[0];
-      await analyzeImage(asset.uri, asset.base64 || null);
+      await analyzeImage(asset.uri, asset.width, asset.height);
     }
   };
 

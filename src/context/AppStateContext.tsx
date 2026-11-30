@@ -8,13 +8,13 @@ import { useAuth } from './AuthContext';
 import { createId } from '../utils/id';
 import { formatMealTime } from '../utils/time';
 import {
-  SyncTracker, removeOptimisticMeal, restoreDeletedMeal, revertGoals, revertMealUpdate, revertWater,
+  SyncTracker, restoreDeletedMeal, revertGoals, revertWater,
 } from '../utils/optimistic';
 
 interface AppContextProps {
   state: AppState;
-  addMeal: (meal: Omit<Meal, 'id' | 'time'>) => Meal;
-  updateMeal: (meal: Meal) => void;
+  addMeal: (meal: Omit<Meal, 'id' | 'time'>, id?: string) => Promise<void>;
+  updateMeal: (meal: Meal) => Promise<void>;
   deleteMeal: (mealId: string) => void;
   addWater: (amount: number) => void;
   updateGoals: (goals: Partial<NutritionGoals>) => void;
@@ -151,32 +151,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
   };
 
-  const addMeal = (mealData: Omit<Meal, 'id' | 'time'>): Meal => {
-    const now = new Date();
-    const meal: Meal = {
-      ...mealData,
-      id: createId(),
-      consumedAt: now.toISOString(),
-      time: formatMealTime(now.toISOString()),
-    };
-    setMeals(current => [meal, ...current]);
-    persist(
-      () => caloriqApi.createMeal(meal),
-      () => setMeals(current => removeOptimisticMeal(current, meal)),
-      'Não foi possível salvar a refeição. Tente novamente.',
-    );
-    return meal;
+  const saveMeal = async (meal: Meal, editing: boolean) => {
+    const sync = syncRef.current;
+    const epoch = sync.beginMutation();
+    try {
+      // Older APIs store item IDs supplied by clients in a shared primary key.
+      const stored = { ...meal, items: meal.items.map((item, i) => ({ ...item, id: `${meal.id}-item-${i}` })) };
+      await (editing ? caloriqApi.updateMeal(stored) : caloriqApi.createMeal(stored));
+      if (sync.isCurrent(epoch)) {
+        setMeals(current => editing ? current.map(m => m.id === stored.id ? stored : m)
+          : [stored, ...current.filter(m => m.id !== stored.id)]);
+      }
+    } finally {
+      if (sync.settleMutation(epoch)) setReloadNonce(n => n + 1);
+    }
   };
 
-  const updateMeal = (meal: Meal) => {
-    const previous = meals.find(item => item.id === meal.id);
-    setMeals(current => current.map(item => item.id === meal.id ? meal : item));
-    persist(
-      () => caloriqApi.updateMeal(meal),
-      () => { if (previous) setMeals(current => revertMealUpdate(current, meal, previous)); },
-      'Não foi possível atualizar a refeição. Tente novamente.',
-    );
+  const addMeal = (data: Omit<Meal, 'id' | 'time'>, id = createId()) => {
+    const consumedAt = new Date().toISOString();
+    return saveMeal({ ...data, id, consumedAt, time: formatMealTime(consumedAt) }, false);
   };
+  const updateMeal = (meal: Meal) => saveMeal(meal, true);
 
   const deleteMeal = (mealId: string) => {
     const index = meals.findIndex(meal => meal.id === mealId);

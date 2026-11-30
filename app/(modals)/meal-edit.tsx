@@ -1,3 +1,4 @@
+import { createId } from '../../src/utils/id';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, ScrollView, Pressable, TextInput, Alert, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -49,6 +50,9 @@ function editableMealData(
 }
 
 export default function MealEditModal() {
+  const [draftId] = React.useState(createId);
+  const [saving, setSaving] = React.useState(false);
+  const saveLock = React.useRef(false);
   const router = useRouter();
   const params = useLocalSearchParams();
   const { colors, globalColors } = useTheme();
@@ -124,7 +128,8 @@ export default function MealEditModal() {
     setItems(items.filter((item) => item.id !== itemId));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (saveLock.current) return;
     if (!name.trim()) {
       Alert.alert('Erro', 'O nome da refeição não pode estar em branco.');
       return;
@@ -148,25 +153,34 @@ export default function MealEditModal() {
       items,
     };
 
-    if (mealId) {
-      // Update existing logged meal
-      updateMeal({
-        ...updatedMealData,
-        id: mealId as string,
-        time: formatMealTime(existingMeal?.consumedAt, existingMeal?.time || '00:00'),
-        consumedAt: existingMeal?.consumedAt,
-      });
-      Alert.alert('Sucesso', 'Refeição atualizada!');
-    } else {
-      // Add new meal
-      addMeal(updatedMealData);
-      Alert.alert('Sucesso', 'Refeição registrada com sucesso!');
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      if (mealId) {
+        // Update existing logged meal
+        await updateMeal({
+          ...updatedMealData,
+          id: mealId as string,
+          time: formatMealTime(existingMeal?.consumedAt, existingMeal?.time || '00:00'),
+          consumedAt: existingMeal?.consumedAt,
+        });
+        Alert.alert('Sucesso', 'Refeição atualizada!');
+      } else {
+        // Add new meal
+        await addMeal(updatedMealData, draftId);
+        Alert.alert('Sucesso', 'Refeição registrada com sucesso!');
+      }
+
+      void triggerHaptic('success');
+
+      router.dismissAll();
+      router.replace('/(tabs)');
+    } catch (error) {
+      Alert.alert('Não foi possível salvar', error instanceof Error ? error.message : 'Tente novamente.');
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
     }
-
-    void triggerHaptic('success');
-
-    router.dismissAll();
-    router.replace('/(tabs)');
   };
 
   const handleDeleteMeal = () => {
@@ -372,7 +386,8 @@ export default function MealEditModal() {
           {/* Save Button */}
           <Button
             title="Confirmar alterações"
-            onPress={handleSave}
+            loading={saving}
+              onPress={handleSave}
             variant="primary"
             style={styles.saveBtn}
           />

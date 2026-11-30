@@ -2,7 +2,7 @@
   "expo": {
     "name": "caloriq",
     "slug": "caloriq",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "orientation": "portrait",
     "icon": "./assets/images/caloriq-app-icon.png",
     "scheme": "caloriq",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.pedrokojiro.caloriq",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM"
       ],

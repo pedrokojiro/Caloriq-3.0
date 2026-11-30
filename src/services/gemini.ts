@@ -1,3 +1,5 @@
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { deleteAsync } from 'expo-file-system/legacy';
 import { readGeminiText, plainChatText } from './gemini-response';
 import { getApiUrl } from './api';
 import { readAuthToken } from './auth-storage';
@@ -16,17 +18,22 @@ export class GeminiServiceError extends Error {
   }
 }
 
-const uriToBase64 = async (uri: string): Promise<string> => {
-  if (uri.startsWith('data:')) return uri.split(',')[1];
-  const response = await fetch(uri);
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-};
+// Camera and gallery share the provider's JPEG contract and maximum upload size.
+async function prepareMealPhoto(uri: string, width: number, height: number) {
+  const longest = Math.max(width, height);
+  const actions = longest > 1280 || !longest
+    ? [{ resize: width >= height ? { width: 1280 } : { height: 1280 } }]
+    : [];
+  const photo = await manipulateAsync(uri, actions, { compress: 0.72, format: SaveFormat.JPEG, base64: true })
+    .catch(() => { throw new GeminiServiceError('INVALID_RESPONSE', 'Não foi possível ler a foto. Tente fotografar novamente.'); });
+  if (photo.uri !== uri && photo.uri.startsWith('file:')) {
+    await deleteAsync(photo.uri, { idempotent: true }).catch(() => undefined);
+  }
+  if (!photo.base64 || photo.base64.length > 8_000_000) {
+    throw new GeminiServiceError('INVALID_RESPONSE', 'A foto não pôde ser preparada no tamanho aceito pela IA.');
+  }
+  return photo.base64;
+}
 
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -42,7 +49,11 @@ const requestGemini = async (body: unknown, retries = 1, timeoutMs = API_TIMEOUT
       const response = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: controller.signal,
       });
-      if (response.ok) return await response.json();
+      if (response.ok) {
+        const payload = await response.json().catch(() => null);
+        if (!payload) throw new GeminiServiceError('INVALID_RESPONSE', 'A API retornou uma resposta inválida ao analisar o pedido.');
+        return payload;
+      }
 
       const status = response.status;
       const payload = await response.json().catch(() => null) as { error?: string; code?: GeminiErrorCode } | null;
@@ -78,13 +89,13 @@ export interface ScannedMeal {
   insights: string;
 }
 
-export const analyzeMealImage = async (imageUri: string, base64Data: string | null, presetName?: string): Promise<ScannedMeal> => {
-  const base64Image = base64Data || await uriToBase64(imageUri);
+export const analyzeMealImage = async (imageUri: string, width: number, height: number, presetName?: string): Promise<ScannedMeal> => {
+  const base64Image = await prepareMealPhoto(imageUri, width, height);
   const prompt = `Analise a refeição na foto e estime os valores nutricionais. Contexto opcional, não substitui a imagem: ${presetName || 'refeição'}. Seja conciso: no máximo 8 itens, nomes curtos e insights de até 160 caracteres. Não inclua explicações fora do JSON. Use números finitos não negativos, confidence de 0 a 100 e portions maior que zero. Retorne somente JSON completo neste formato: {"name":"nome","emoji":"🍽️","calories":0,"protein":0,"carbs":0,"fat":0,"confidence":0,"portions":1,"items":[{"name":"ingrediente","amount":"quantidade","calories":0,"protein":0,"carbs":0,"fat":0}],"insights":"dica curta"}.`;
   const data = await requestGemini({
     contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: base64Image } }] }],
     generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192, temperature: 0.2 },
-  }, 0, 60_000);
+  }, 1, 90_000);
   const text = responseText(data, 'image');
   try {
     return JSON.parse(text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '')) as ScannedMeal;

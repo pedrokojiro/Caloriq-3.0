@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
+    $releaseVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
     $branch = (git branch --show-current)
     $commit = (git rev-parse HEAD)
     if ($branch -ne 'fix/apresentacao-final' -or (git status --porcelain --untracked-files=normal)) {
@@ -42,7 +43,7 @@ try {
     $artifact = $build.artifacts.applicationArchiveUrl
     if (!$artifact) { $artifact = $build.artifacts.buildUrl }
     if (!$artifact -or $build.status -ne 'FINISHED') { throw 'Build sem artefato concluido.' }
-    $output = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ("CaloriQ-1.4.2-" + $build.id + '.apk')
+    $output = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ("CaloriQ-$releaseVersion-" + $build.id + '.apk')
     Invoke-WebRequest -UseBasicParsing -Uri $artifact -OutFile "$output.part"
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead("$output.part")
@@ -54,7 +55,7 @@ try {
     try {
         $health = Invoke-RestMethod 'https://caloriq-api-j61f.onrender.com/health' -TimeoutSec 90
         $health | Select-Object version,database,googleConfigured,passwordResetConfigured | Format-List
-        if ($health.version -ne '1.4.2' -or $health.database -ne 'connected' -or !$health.googleConfigured -or !$health.passwordResetConfigured) {
+        if ($health.version -ne $releaseVersion -or $health.database -ne 'connected' -or !$health.googleConfigured -or !$health.passwordResetConfigured) {
             Write-Warning 'APK gerado. A API de producao ainda tem pendencias de versao ou configuracao.'
         }
     } catch { Write-Warning 'APK gerado. A disponibilidade da API nao foi confirmada.' }
