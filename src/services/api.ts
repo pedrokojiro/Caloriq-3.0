@@ -49,8 +49,17 @@ const clientDevice = (() => {
   return toHeaderValue([model || 'Aparelho', os, app].join(' - '));
 })();
 
+const publicAuthActions: Record<string, string | undefined> = {
+  '/api/auth/login': 'entrar com e-mail',
+  '/api/auth/register': 'criar a conta',
+  '/api/auth/google': 'entrar com Google',
+  '/api/auth/password/forgot': 'solicitar a recuperação de senha',
+  '/api/auth/password/reset': 'redefinir a senha',
+};
+
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-  const token = await readAuthToken();
+  const publicAuthAction = publicAuthActions[path];
+  const token = publicAuthAction ? null : await readAuthToken();
   let response: Response;
   try {
     response = await fetch(`${await getApiUrl()}${path}`, {
@@ -63,6 +72,10 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null) as ApiError['body'];
+    if (publicAuthAction && (response.status === 404 ||
+        (response.status === 401 && body?.error === 'Faça login para continuar.'))) {
+      throw new ApiError(`A API configurada não reconheceu a rota para ${publicAuthAction}. Confira o endereço e a versão do servidor.`, response.status, body);
+    }
     const fallback = response.status >= 500
       ? 'O servidor está indisponível no momento. Tente novamente em alguns minutos.'
       : `O servidor respondeu com status ${response.status}.`;
@@ -75,7 +88,7 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
 export const caloriqApi = {
   register: (data: { name: string; email: string; password: string }) => request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   login: (email: string, password: string) => request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
-  loginWithGoogle: (idToken: string) => request<AuthResponse>('/api/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) }),
+  loginWithGoogle: (idToken: string, linkPassword?: string) => request<AuthResponse>('/api/auth/google', { method: 'POST', body: JSON.stringify({ idToken, linkPassword }) }),
   getAccountSecurity: () => request<{ hasPassword: boolean; googleLinked: boolean }>('/api/account/security'),
   requestPasswordReset: (email: string) => request<{ message: string }>('/api/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
   resetPassword: (email: string, code: string, password: string) => request<AuthResponse>('/api/auth/password/reset', { method: 'POST', body: JSON.stringify({ email, code, password }) }),

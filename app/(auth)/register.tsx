@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View, Pressable, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, View, Pressable, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -7,7 +7,6 @@ import { BaseScreen, Button, Input } from '../../src/components';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuth } from '../../src/context/AuthContext';
 import { GoogleSignInButton } from '../../src/components/GoogleSignInButton';
-import { useReducedMotion } from 'react-native-reanimated';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -22,22 +21,6 @@ export default function RegisterScreen() {
   const [error, setError] = useState('');
   const { height } = useWindowDimensions();
   const compact = height < 760;
-  const [headerEntrance] = useState(() => new Animated.Value(0));
-  const [formEntrance] = useState(() => new Animated.Value(0));
-  const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reduceMotion) {
-      headerEntrance.setValue(1);
-      formEntrance.setValue(1);
-      return;
-    }
-    Animated.stagger(120, [
-      Animated.spring(headerEntrance, { toValue: 1, damping: 14, stiffness: 115, useNativeDriver: true }),
-      Animated.timing(formEntrance, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  }, [formEntrance, headerEntrance, reduceMotion]);
-
   const submit = async () => {
     if (password !== confirm) return setError('As senhas não são iguais.');
     setError('');
@@ -54,7 +37,7 @@ export default function RegisterScreen() {
 
   return (
     <BaseScreen scrollable contentContainerStyle={[styles.content, compact && styles.contentCompact]}>
-      <Animated.View style={{ opacity: headerEntrance, transform: [{ translateY: headerEntrance.interpolate({ inputRange: [0, 1], outputRange: [-22, 0] }) }] }}>
+      <View>
       <View style={styles.topRow}>
         <Pressable onPress={() => router.back()} style={[styles.backButton, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]} accessibilityRole="button" accessibilityLabel="Voltar" hitSlop={4}>
           <Ionicons name="arrow-back" size={22} color={colors.textMain} />
@@ -66,14 +49,11 @@ export default function RegisterScreen() {
       <Text style={[styles.eyebrow, { color: colors.textMuted }]}>Passo 1 de 2</Text>
       <Text style={[styles.title, { color: colors.textMain }]}>Crie sua conta</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>Primeiro, seus dados de acesso. Depois vamos calcular metas feitas para você.</Text>
-      </Animated.View>
+      </View>
 
-      <Animated.View style={[styles.formCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }, {
-        opacity: formEntrance,
-        transform: [{ translateY: formEntrance.interpolate({ inputRange: [0, 1], outputRange: [30, 0] }) }],
-      }]}>
+      <View style={[styles.formCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
         <Input label="Como podemos chamar você?" value={name} onChangeText={setName} placeholder="Seu nome" autoComplete="name" textContentType="name" autoCapitalize="words" />
-        <Input label="E-mail" value={email} onChangeText={setEmail} placeholder="seu@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" />
+        <Input label="E-mail" value={email} onChangeText={setEmail} placeholder="seu@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" importantForAutofill="yes" />
         <Input
           label="Senha"
           value={password}
@@ -84,12 +64,13 @@ export default function RegisterScreen() {
           autoCorrect={false}
           autoComplete="new-password"
           textContentType="newPassword"
+          importantForAutofill="yes"
           rightIcon={<Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.textMuted} />}
           onRightIconPress={() => setShowPassword(value => !value)}
         />
-        <Input label="Confirmar senha" value={confirm} onChangeText={setConfirm} placeholder="Digite novamente" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" />
+        <Input label="Confirmar senha" value={confirm} onChangeText={setConfirm} placeholder="Digite novamente" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" importantForAutofill="yes" rightIcon={<Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.textMuted} />} onRightIconPress={() => setShowPassword(value => !value)} />
         {error ? <Text style={[styles.error, { color: colors.dangerText }]} accessibilityLiveRegion="polite">{error}</Text> : null}
-        <Button title="Continuar para minhas metas" onPress={submit} loading={loading} disabled={!name.trim() || !email.trim() || password.length < 8 || !confirm} style={styles.button} haptic="medium" />
+        <Button title={loading ? 'Criando conta…' : 'Continuar para minhas metas'} onPress={submit} loading={loading} disabled={!name.trim() || !email.trim() || password.length < 8 || !confirm} style={styles.button} haptic="medium" />
         <GoogleSignInButton
           onSignIn={loginWithGoogle}
           onSuccess={user => router.replace((user.onboardingCompleted ? '/(tabs)' : '/(auth)/profile-setup') as never)}
@@ -99,7 +80,7 @@ export default function RegisterScreen() {
           <Ionicons name="lock-closed-outline" size={16} color={colors.textMuted} />
           <Text style={[styles.securityText, { color: colors.textMuted }]}>Seus dados ficam vinculados somente à sua conta.</Text>
         </View>
-      </Animated.View>
+      </View>
 
       <Pressable onPress={() => router.replace('/(auth)/login')} style={styles.footer}>
         <Text style={[styles.footerText, { color: colors.textMuted }]}>Já tem uma conta? <Text style={{ color: colors.brandText, fontWeight: '600' }}>Entrar</Text></Text>

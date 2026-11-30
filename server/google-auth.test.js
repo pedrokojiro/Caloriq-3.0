@@ -42,11 +42,9 @@ async function setup({ users = [] } = {}) {
     const rows = list => ({ rows: list, rowCount: list.length });
     if (/^(BEGIN|COMMIT|ROLLBACK)/.test(text)) return;
     if (/FROM users WHERE google_sub = \$1/.test(text)) return rows(db.users.filter(u => u.google_sub === params[0]));
-    if (/^UPDATE users SET google_sub/.test(text)) {
-      const user = db.users.find(u => u.email.toLowerCase() === params[1] && !u.google_sub);
-      if (!user) return rows([]);
-      user.google_sub = params[0]; return rows([user]);
-    }
+    if (text.includes('FROM users WHERE LOWER(email) = $1 FOR UPDATE')) return rows(db.users.filter(u => u.email.toLowerCase() === params[0]));
+    if (/^UPDATE users SET google_sub/.test(text)) { db.users.find(u => u.id === params[1]).google_sub = params[0]; return; }
+    if (text === 'DELETE FROM auth_sessions WHERE user_id = $1') { db.sessions = db.sessions.filter(s => s.user_id !== params[0]); return; }
     if (/^INSERT INTO users/.test(text)) { db.users.push({ id: params[0], name: params[1], email: params[2], password_hash: null, google_sub: params[3], onboarding_completed: false }); return; }
     if (/^INSERT INTO nutrition_goals/.test(text)) { db.goals.push(params[0]); return; }
     if (/^INSERT INTO auth_sessions/.test(text)) { db.sessions.push({ user_id: params[1], device: params[3] }); return; }
@@ -85,8 +83,18 @@ test('primeiro login cria a conta; o segundo entra na mesma conta', async () => 
 test('e-mail já cadastrado com senha é vinculado, sem criar outra conta', async () => {
   const { db, server } = await setup({ users: [{ id: 'user-ana', name: 'Ana', email: 'ana@gmail.com', password_hash: await hashPassword('senha-123'), google_sub: null, onboarding_completed: true }] });
   try {
-    const result = await server.call('POST', '/api/auth/google', { body: { idToken: idToken() } });
+    for (const linkPassword of [undefined, 'errada']) {
+      const denied = await server.call('POST', '/api/auth/google', { body: { idToken: idToken(), linkPassword } });
+      assert.equal(denied.status, 409);
+      assert.equal(denied.body.code, 'GOOGLE_LINK_PASSWORD');
+      assert.equal(db.users[0].google_sub, null);
+      assert.equal(db.sessions.length, 0);
+    }
+    db.sessions.push({ user_id: 'user-ana', device: 'anterior' });
+    const result = await server.call('POST', '/api/auth/google', { body: { idToken: idToken(), linkPassword: 'senha-123' } });
     assert.equal(result.status, 200);
+    assert.equal(db.sessions.length, 1);
+    assert.notEqual(db.sessions[0].device, 'anterior');
     assert.equal(result.body.user.id, 'user-ana');
     assert.equal(result.body.user.onboardingCompleted, true);
     assert.equal(db.users.length, 1);

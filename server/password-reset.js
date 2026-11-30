@@ -5,7 +5,7 @@ const { FixedWindowLimiter, rateLimit } = require('./rate-limit');
 
 const CODE_TTL_MINUTES = 15;
 const MAX_ATTEMPTS = 5;
-const GENERIC_SENT = 'Se houver uma conta com este e-mail, enviamos um código de 6 dígitos. Ele vale por 15 minutos.';
+const REQUEST_ACCEPTED = 'Solicitação recebida. Se houver uma conta com este e-mail, confira sua caixa de entrada e o spam. O código vale por 15 minutos.';
 const INVALID_CODE = 'Código inválido ou expirado. Peça um novo código.';
 
 const hashCode = (userId, code) => createHash('sha256').update(`${userId}:${code}`).digest('hex');
@@ -20,7 +20,7 @@ function resetEmail(name, code) {
     <p>Ele vale por ${CODE_TTL_MINUTES} minutos.</p>
     <p style="color:#4A5565">Se você não pediu a troca de senha, ignore este e-mail. Sua senha atual continua valendo.</p>
   </div>`;
-  return { subject: `${code} é o seu código do CaloriQ`, text, html };
+  return { subject: 'Seu código de recuperação do CaloriQ', text, html };
 }
 
 function registerPasswordReset(app, { pool, sendEmail, issueSession, limits }) {
@@ -35,6 +35,9 @@ function registerPasswordReset(app, { pool, sendEmail, issueSession, limits }) {
     async (request, response, next) => {
       const email = normalizeEmail(request.body?.email);
       if (!validEmail(email)) return response.status(400).json({ error: 'Informe um e-mail válido.' });
+      if (sendEmail.available === false) {
+        return response.status(503).json({ error: 'A recuperação de senha está temporariamente indisponível. Tente novamente mais tarde.' });
+      }
       try {
         const found = await pool.query('SELECT id, name FROM users WHERE LOWER(email) = $1', [email]);
         const user = found.rows[0];
@@ -49,8 +52,14 @@ function registerPasswordReset(app, { pool, sendEmail, issueSession, limits }) {
           message = { to: email, ...resetEmail(user.name, code) };
         }
         // A resposta é a mesma com ou sem conta e não espera o envio, para não revelar quem está cadastrado.
-        response.status(202).json({ message: GENERIC_SENT });
-        if (message) sendEmail(message).catch(error => console.error('Falha ao enviar e-mail de recuperação:', error.message));
+        response.status(202).json({ message: REQUEST_ACCEPTED });
+        if (message) {
+          Promise.resolve().then(() => sendEmail(message)).catch(error => {
+            console.error('Falha no envio de recuperação de senha.', {
+              providerStatus: Number.isInteger(error?.providerStatus) ? error.providerStatus : undefined,
+            });
+          });
+        }
       } catch (error) { next(error); }
     });
 
@@ -81,8 +90,7 @@ function registerPasswordReset(app, { pool, sendEmail, issueSession, limits }) {
         if (!sameHash(row.code_hash, hashCode(row.id, code))) {
           await client.query('UPDATE password_reset_codes SET attempts = attempts + 1 WHERE id = $1', [row.code_id]);
           await client.query('COMMIT');
-          const left = MAX_ATTEMPTS - row.attempts - 1;
-          return response.status(400).json({ error: left > 0 ? `Código incorreto. Restam ${left} tentativa(s).` : INVALID_CODE });
+          return response.status(400).json({ error: INVALID_CODE });
         }
         await client.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [row.id, await hashPassword(password)]);
         await client.query('UPDATE password_reset_codes SET used_at = NOW() WHERE id = $1', [row.code_id]);

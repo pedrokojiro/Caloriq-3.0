@@ -80,9 +80,9 @@ export default function ForgotPasswordScreen() {
       <View style={[styles.card, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
         {step === 'email' ? (
           <>
-            <Input label="E-mail" value={email} onChangeText={setEmail} placeholder="seu@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" />
-            {error ? <Text style={[styles.error, { color: isDark ? '#FF8A7A' : '#C4320A' }]}>{error}</Text> : null}
-            <Button title="Enviar código" onPress={requestCode} loading={loading} disabled={!email.trim()} haptic="medium" />
+            <Input label="E-mail" value={email} onChangeText={setEmail} placeholder="seu@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" importantForAutofill="yes" />
+            {error ? <Text style={[styles.error, { color: isDark ? '#FF8A7A' : '#C4320A' }]} accessibilityLiveRegion="polite">{error}</Text> : null}
+            <Button title={loading ? 'Enviando código…' : 'Enviar código'} onPress={requestCode} loading={loading} disabled={!email.trim()} haptic="medium" />
           </>
         ) : (
           <>
@@ -93,10 +93,10 @@ export default function ForgotPasswordScreen() {
               </View>
             ) : null}
             <Input label="Código" value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" />
-            <Input label="Nova senha" value={password} onChangeText={setPassword} placeholder="Mínimo de 8 caracteres" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" rightIcon={eyeIcon} onRightIconPress={() => setShowPassword(value => !value)} />
-            <Input label="Confirmar nova senha" value={confirm} onChangeText={setConfirm} placeholder="Digite novamente" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" />
-            {error ? <Text style={[styles.error, { color: isDark ? '#FF8A7A' : '#C4320A' }]}>{error}</Text> : null}
-            <Button title="Salvar nova senha e entrar" onPress={submitReset} loading={loading} disabled={code.length !== 6 || password.length < 8 || !confirm} haptic="medium" />
+            <Input label="Nova senha" value={password} onChangeText={setPassword} placeholder="Mínimo de 8 caracteres" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" importantForAutofill="yes" rightIcon={eyeIcon} onRightIconPress={() => setShowPassword(value => !value)} />
+            <Input label="Confirmar nova senha" value={confirm} onChangeText={setConfirm} placeholder="Digite novamente" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" importantForAutofill="yes" rightIcon={eyeIcon} onRightIconPress={() => setShowPassword(value => !value)} />
+            {error ? <Text style={[styles.error, { color: isDark ? '#FF8A7A' : '#C4320A' }]} accessibilityLiveRegion="polite">{error}</Text> : null}
+            <Button title={loading ? 'Salvando senha…' : 'Salvar nova senha e entrar'} onPress={submitReset} loading={loading} disabled={code.length !== 6 || password.length < 8 || !confirm} haptic="medium" />
             <Pressable onPress={requestCode} disabled={loading} style={styles.resend} accessibilityRole="button">
               <Text style={[styles.resendText, { color: brandText }]}>Reenviar código</Text>
             </Pressable>

@@ -118,14 +118,11 @@ export const Button: React.FC<ButtonProps> = ({
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={[styles.container, solid ? { backgroundColor: globalColors.action } : getContainerStyles(), animatedStyle, style]}
     >
-      {loading ? (
-        <ActivityIndicator color={getTextColor()} size="small" />
-      ) : (
-        <View style={styles.content}>
-          {icon ? <View style={styles.iconContainer}>{icon}</View> : null}
-          <Text style={[styles.text, { color: getTextColor() }, textStyle]}>{title}</Text>
-        </View>
-      )}
+      <View style={styles.content}>
+        {loading ? <ActivityIndicator color={getTextColor()} size="small" style={styles.spinner} /> : null}
+        {!loading && icon ? <View style={styles.iconContainer}>{icon}</View> : null}
+        <Text style={[styles.text, { color: getTextColor() }, textStyle]}>{title}</Text>
+      </View>
     </AnimatedPressable>
   );
 };
@@ -146,6 +143,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   iconContainer: {
+    marginRight: 8,
+  },
+  spinner: {
     marginRight: 8,
   },
   text: {

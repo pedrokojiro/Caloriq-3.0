@@ -11,7 +11,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (data: { name: string; email: string; password: string }) => Promise<AuthUser>;
   resetPassword: (email: string, code: string, password: string) => Promise<AuthUser>;
-  loginWithGoogle: () => Promise<AuthUser | null>;
+  loginWithGoogle: (linkPassword?: string) => Promise<AuthUser | null>;
   completeOnboarding: (profile: NutritionProfileInput) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -41,9 +41,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     login: async (email, password) => accept(await caloriqApi.login(email, password)),
     register: async data => accept(await caloriqApi.register(data)),
     resetPassword: async (email, code, password) => accept(await caloriqApi.resetPassword(email, code, password)),
-    loginWithGoogle: async () => {
+    loginWithGoogle: async linkPassword => {
       const idToken = await getGoogleIdToken();
-      return idToken ? accept(await caloriqApi.loginWithGoogle(idToken)) : null;
+      return idToken ? accept(await caloriqApi.loginWithGoogle(idToken, linkPassword)) : null;
     },
     completeOnboarding: async profile => {
       const result = await caloriqApi.completeOnboarding(profile);

@@ -3,6 +3,8 @@ const { createPublicKey, createVerify } = require('node:crypto');
 const { randomUUID } = require('node:crypto');
 const { FixedWindowLimiter, rateLimit } = require('./rate-limit');
 
+const { verifyPassword } = require('./auth');
+
 const CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
 
@@ -58,8 +60,26 @@ function registerGoogleAuth(app, { pool, verifier, issueSession, limits }) {
       await client.query('BEGIN');
       let user = (await client.query('SELECT id, name, email, onboarding_completed FROM users WHERE google_sub = $1', [profile.sub])).rows[0];
       if (!user) {
-        // E-mail verificado pelo Google: vincula à conta existente com o mesmo e-mail.
-        user = (await client.query('UPDATE users SET google_sub = $1, updated_at = NOW() WHERE LOWER(email) = $2 AND google_sub IS NULL RETURNING id, name, email, onboarding_completed', [profile.sub, profile.email])).rows[0];
+        const existing = (await client.query('SELECT id, name, email, onboarding_completed, google_sub, password_hash FROM users WHERE LOWER(email) = $1 FOR UPDATE', [profile.email])).rows[0];
+        if (existing) {
+          if (existing.google_sub === profile.sub) {
+            user = existing;
+          } else {
+            const password = request.body?.linkPassword;
+            if (existing.google_sub || !existing.password_hash) {
+              await client.query('ROLLBACK');
+              return response.status(409).json({ error: 'Este endereço já pertence a outra conta vinculada.' });
+            }
+            if (typeof password !== 'string' || !password || password.length > 256 ||
+                !await verifyPassword(password, existing.password_hash)) {
+              await client.query('ROLLBACK');
+              return response.status(409).json({ code: 'GOOGLE_LINK_PASSWORD', error: 'Confirme a senha atual do CaloriQ para vincular esta conta Google. Se a esqueceu, use a recuperação de senha.' });
+            }
+            await client.query('UPDATE users SET google_sub = $1, updated_at = NOW() WHERE id = $2', [profile.sub, existing.id]);
+            await client.query('DELETE FROM auth_sessions WHERE user_id = $1', [existing.id]);
+            user = existing;
+          }
+        }
       }
       let created = false;
       if (!user) {

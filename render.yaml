@@ -21,7 +21,7 @@ services:
       - key: RESEND_FROM
         sync: false
       - key: GOOGLE_CLIENT_IDS
-        sync: false
+        value: 62735054246-91gsld7mmnslokaatb8ui63ie0rhv061.apps.googleusercontent.com
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY

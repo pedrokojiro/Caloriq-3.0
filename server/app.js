@@ -185,7 +185,13 @@ function createApp({ pool, generateContent = defaultGenerateContent, sendEmail =
   app.get('/health', async (_request, response, next) => {
     try {
       await pool.query('SELECT 1');
-      response.json({ status: 'ok', database: 'connected' });
+      response.set('Cache-Control', 'no-store').json({
+        status: 'ok',
+        database: 'connected',
+        version: require('../package.json').version,
+        googleConfigured: googleVerifier.enabled,
+        passwordResetConfigured: sendEmail.available !== false,
+      });
     } catch (error) { next(error); }
   });
 

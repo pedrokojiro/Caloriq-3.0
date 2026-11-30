@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const { createApp } = require('./app');
 const { hashPassword, verifyPassword } = require('./auth');
 const { createMailer } = require('./mailer');
+const { hashCode } = require('./password-reset');
 const { fakePool, startServer } = require('./test-helpers');
 
-async function setup({ limits } = {}) {
+async function setup({ limits, mailer } = {}) {
   const db = {
     users: [{ id: 'user-ana', name: 'Ana', email: 'ana@teste.local', password_hash: await hashPassword('senha-antiga'), onboarding_completed: true }],
     codes: [], sessions: [{ user_id: 'user-ana', token_hash: 'x'.repeat(64) }], nextId: 1, now: Date.now(),
@@ -35,7 +36,7 @@ async function setup({ limits } = {}) {
   };
   const sent = [];
   const sendEmail = async (message) => { sent.push(message); return { delivered: true }; };
-  const server = await startServer(createApp({ pool: fakePool(handler), sendEmail, limits, trustProxy: false }));
+  const server = await startServer(createApp({ pool: fakePool(handler), sendEmail: mailer || sendEmail, limits, trustProxy: false }));
   const flush = () => new Promise(resolve => setImmediate(resolve));
   const codeFromMail = () => sent.at(-1).text.match(/\b(\d{6})\b/)[1];
   return { db, sent, server, flush, codeFromMail };
@@ -51,10 +52,45 @@ test('pedido de código responde igual com e sem conta e só envia e-mail para q
     assert.deepEqual(unknown.body, known.body);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, 'ana@teste.local');
-    assert.match(sent[0].subject, /^\d{6} é o seu código/);
+    assert.equal(sent[0].subject, 'Seu código de recuperação do CaloriQ');
+    assert.match(known.body.message, /Solicitação recebida/);
     assert.equal(db.codes.length, 1);
-    assert.equal(db.codes[0].code_hash.includes(sent[0].text.match(/\d{6}/)[0]), false, 'o código não é guardado em texto puro');
+    const code = sent[0].text.match(/\d{6}/)[0];
+    assert.equal(db.codes[0].code_hash, hashCode('user-ana', code));
     assert.equal((await server.call('POST', '/api/auth/password/forgot', { body: { email: 'invalido' } })).status, 400);
+  } finally { await server.close(); }
+});
+
+test('recuperação sem remetente configurado responde 503 para qualquer endereço', async () => {
+  const { db, server } = await setup({ mailer: createMailer({ apiKey: 're_test', from: '' }) });
+  try {
+    const known = await server.call('POST', '/api/auth/password/forgot', { body: { email: 'ana@teste.local' } });
+    const unknown = await server.call('POST', '/api/auth/password/forgot', { body: { email: 'ninguem@teste.local' } });
+    assert.equal(known.status, 503);
+    assert.equal(unknown.status, 503);
+    assert.deepEqual(known.body, unknown.body);
+    assert.equal(db.codes.length, 0);
+  } finally { await server.close(); }
+});
+
+test('recusa do provedor preserva a resposta neutra e não registra dados do e-mail', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const mailer = createMailer({
+    apiKey: 're_test',
+    from: 'CaloriQ <oi@caloriq.app>',
+    fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'ana@teste.local' }),
+  });
+  const { server, flush } = await setup({ mailer });
+  try {
+    const known = await server.call('POST', '/api/auth/password/forgot', { body: { email: 'ana@teste.local' } });
+    const unknown = await server.call('POST', '/api/auth/password/forgot', { body: { email: 'ninguem@teste.local' } });
+    await flush();
+    assert.equal(known.status, 202);
+    assert.equal(unknown.status, 202);
+    assert.deepEqual(known.body, unknown.body);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), [
+      ['Falha no envio de recuperação de senha.', { providerStatus: 403 }],
+    ]);
   } finally { await server.close(); }
 });
 
@@ -86,7 +122,8 @@ test('código errado conta tentativas e bloqueia após 5; código expirado é re
     const wrong = code === '000000' ? '111111' : '000000';
     const first = await server.call('POST', '/api/auth/password/reset', { body: { email: 'ana@teste.local', code: wrong, password: 'senha-nova-123' } });
     assert.equal(first.status, 400);
-    assert.match(first.body.error, /Restam 4/);
+    assert.match(first.body.error, /Código inválido ou expirado/);
+    assert.equal(db.codes[0].attempts, 1);
     for (let i = 0; i < 4; i += 1) await server.call('POST', '/api/auth/password/reset', { body: { email: 'ana@teste.local', code: wrong, password: 'senha-nova-123' } });
     const blocked = await server.call('POST', '/api/auth/password/reset', { body: { email: 'ana@teste.local', code, password: 'senha-nova-123' } });
     assert.equal(blocked.status, 400, 'após 5 erros nem o código certo funciona');
@@ -119,10 +156,12 @@ test('mailer envia pelo Resend com a chave e não envia sem ela', async () => {
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer re_test');
   assert.deepEqual(JSON.parse(calls[0].init.body).to, ['ana@teste.local']);
-  const original = console.warn; console.warn = () => {};
-  try { assert.deepEqual(await createMailer({ apiKey: '', fetchImpl })({ to: 'a@b.c', subject: 's', text: 't' }), { delivered: false }); }
-  finally { console.warn = original; }
+  const missingKey = createMailer({ apiKey: '', devLog: false, fetchImpl });
+  const testSender = createMailer({ apiKey: 're_test', from: 'CaloriQ <onboarding@resend.dev>', fetchImpl });
+  assert.equal(missingKey.available, false);
+  assert.equal(testSender.available, true);
+  assert.deepEqual(await missingKey({ to: 'a@b.c', subject: 's', text: 't' }), { delivered: false });
   assert.equal(calls.length, 1);
-  const failing = createMailer({ apiKey: 're_test', fetchImpl: async () => ({ ok: false, status: 422, text: async () => 'domain not verified' }) });
-  await assert.rejects(failing({ to: 'a@b.c', subject: 's', text: 't' }), /422/);
+  const failing = createMailer({ apiKey: 're_test', from: 'CaloriQ <oi@caloriq.app>', fetchImpl: async () => ({ ok: false, status: 422 }) });
+  await assert.rejects(failing({ to: 'a@b.c', subject: 's', text: 't' }), { providerStatus: 422 });
 });

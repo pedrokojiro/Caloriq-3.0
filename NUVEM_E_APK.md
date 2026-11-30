@@ -1,5 +1,13 @@
 # CaloriQ na nuvem e em APK
 
+## Publicar a versão 1.4.2 para a apresentação
+
+1. Envie a branch `fix/apresentacao-final` ao GitHub e publique o mesmo commit no serviço existente do Render. Confira no painel qual branch alimenta o deploy. O comando de inicialização do repositório já executa a migração.
+2. Abra `https://caloriq-api-j61f.onrender.com/health`. Esta versão responde com `version: "1.4.2"`, `database: "connected"`, `googleConfigured` e `passwordResetConfigured`. Os dois últimos campos indicam configuração local do servidor. A confirmação de entrega e de identidade depende dos provedores externos.
+3. Gere o APK com `npx eas-cli build --platform android --profile preview` no mesmo commit. O perfil inclui a URL da API e o Client ID Web. Confira a SHA-1 do certificado que assina esse APK no cliente Android do Google Cloud e instale o APK no aparelho da apresentação.
+4. No celular, confira o texto dos campos e botões ao digitar e ao enviar. Teste o Google com uma conta nova e ao entrar novamente. Peça um código para uma conta CaloriQ com caixa de e-mail acessível, redefina a senha e entre com a nova senha.
+5. No scanner, permita a câmera e fotografe uma refeição até aparecer o resultado. Volte ao scanner e repita pela galeria. Se a câmera integrada estiver indisponível, o botão de captura oferece a câmera do aparelho.
+
 Com esta configuração, o celular acessa um endereço HTTPS fixo. Não é necessário descobrir IPv4, abrir porta no notebook, instalar PostgreSQL no computador da apresentação nem manter o Node.js aberto.
 
 ## Estrutura
@@ -76,7 +84,9 @@ A tela **Esqueci minha senha** envia um código de 6 dígitos pelo [Resend](http
 2. Gere uma API key com permissão de envio.
 3. No Render, preencha `RESEND_API_KEY` e `RESEND_FROM` (por exemplo `CaloriQ <nao-responda@seu-dominio.com>`).
 
-Sem domínio verificado, o Resend só entrega para o e-mail dono da conta Resend. Sem `RESEND_API_KEY`, a API não envia nada e registra um aviso no log. Para testar localmente, use `MAIL_DEV_LOG=true`: o código aparece no console da API. Nunca ative isso em produção.
+Com a chave ou o remetente ausente, a API informa que a recuperação está indisponível. Em uma demonstração, você pode configurar explicitamente `onboarding@resend.dev` como remetente de teste. O Resend limita esse remetente ao endereço cadastrado na sua conta Resend. Para enviar aos usuários do CaloriQ, use um remetente de domínio verificado. Com a configuração preenchida, a API confirma apenas que recebeu a solicitação. Se o Resend rejeitar um envio, procure no log da API a mensagem `Falha no envio de recuperação de senha.` e o status retornado pelo provedor. Confira no painel do Resend se a chave permite envios e se o domínio do remetente está verificado.
+
+Para demonstrar a recuperação localmente sem enviar um e-mail, deixe `RESEND_API_KEY` vazia e use `MAIL_DEV_LOG=true`. O código aparece no terminal da API em desenvolvimento. Essa opção fica desativada no Render e com `NODE_ENV=production`.
 
 O código vale por 15 minutos, aceita até 5 tentativas e é guardado só como hash. Ao trocar a senha, todas as sessões da conta são encerradas.
 
@@ -124,4 +134,4 @@ O botão **Continuar com Google** aparece no Login e no Cadastro do APK quando `
 4. No `eas.json`, em `build.preview.env`, adicione `"EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "<client id web>"` e gere um APK novo.
 5. No Render, defina `GOOGLE_CLIENT_IDS` com o mesmo Client ID web.
 
-A API confere a assinatura do token com as chaves públicas do Google, o emissor, o Client ID, a validade e se o e-mail foi verificado. Se o e-mail já tiver conta com senha, o Google é vinculado a ela. Senão, uma conta nova é criada e segue para o cadastro do perfil. Quem entrou só pelo Google pode definir uma senha em **Privacidade e conta**.
+A API confere a assinatura do token com as chaves públicas do Google, o emissor, o Client ID, a validade e se o e-mail foi verificado. Quem já usa senha no CaloriQ confirma a senha atual para vincular o Google. A vinculação encerra as sessões anteriores. Uma conta nova segue para o cadastro do perfil. Quem entrou só pelo Google pode definir uma senha em **Privacidade e conta**.

@@ -88,6 +88,7 @@ export const Input: React.FC<InputProps> = ({
           autoComplete={autoComplete}
           textContentType={textContentType}
           importantForAutofill={importantForAutofill}
+          selectionColor={colors.focus}
           underlineColorAndroid="transparent"
           disableFullscreenUI
           onFocus={event => { updateFocus(true); onFocus?.(event); }}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Animated, Easing, Keyboard, StyleSheet, Text, View, Pressable, useWindowDimensions } from 'react-native';
+import { Keyboard, StyleSheet, Text, View, Pressable, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -7,7 +7,6 @@ import { BaseScreen, Button, Input } from '../../src/components';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuth } from '../../src/context/AuthContext';
 import { GoogleSignInButton } from '../../src/components/GoogleSignInButton';
-import { useReducedMotion } from 'react-native-reanimated';
 
 // Com o teclado aberto, o cabeçalho encolhe para o botão "Entrar" continuar visível.
 function useKeyboardVisible() {
@@ -32,22 +31,6 @@ export default function LoginScreen() {
   const { width, height } = useWindowDimensions();
   const compact = height < 720 || width < 360;
   const keyboard = useKeyboardVisible();
-  const [headerEntrance] = useState(() => new Animated.Value(0));
-  const [formEntrance] = useState(() => new Animated.Value(0));
-  const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reduceMotion) {
-      headerEntrance.setValue(1);
-      formEntrance.setValue(1);
-      return;
-    }
-    Animated.stagger(130, [
-      Animated.spring(headerEntrance, { toValue: 1, damping: 14, stiffness: 110, useNativeDriver: true }),
-      Animated.timing(formEntrance, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  }, [formEntrance, headerEntrance, reduceMotion]);
-
   const handleLogin = async () => {
     setError('');
     setLoading(true);
@@ -66,10 +49,7 @@ export default function LoginScreen() {
   return (
     <BaseScreen scrollable contentContainerStyle={[styles.content, compact && styles.contentCompact, keyboard && styles.contentKeyboard]}>
       <View style={[styles.authPanel, width >= 600 && styles.authPanelWide]}>
-      <Animated.View style={[styles.header, keyboard && styles.headerKeyboard, {
-        opacity: headerEntrance,
-        transform: [{ translateY: headerEntrance.interpolate({ inputRange: [0, 1], outputRange: [-24, 0] }) }],
-      }]}>
+      <View style={[styles.header, keyboard && styles.headerKeyboard]}>
         <View style={[styles.logo, { width: logoSize, height: logoSize, borderRadius: logoSize * 0.31, backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
           <Image source={require('../../assets/images/caloriq-logo.png')} style={{ width: logoSize * 0.78, height: logoSize * 0.78 }} contentFit="contain" accessibilityLabel="CaloriQ" />
         </View>
@@ -80,15 +60,9 @@ export default function LoginScreen() {
           <Text style={[styles.title, compact && styles.titleCompact, keyboard && styles.titleKeyboard, { color: colors.textMain }]}>Bem-vindo de volta</Text>
         </View>
         {keyboard ? null : <Text style={[styles.subtitle, { color: colors.textMuted }]}>Entre para continuar acompanhando sua alimentação.</Text>}
-      </Animated.View>
+      </View>
 
-      <Animated.View style={[styles.formCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }, {
-        opacity: formEntrance,
-        transform: [
-          { translateY: formEntrance.interpolate({ inputRange: [0, 1], outputRange: [34, 0] }) },
-          { scale: formEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
-        ],
-      }]}>
+      <View style={[styles.formCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
         <Input
           label="E-mail"
           value={email}
@@ -123,20 +97,20 @@ export default function LoginScreen() {
           <Text style={[styles.forgotText, { color: colors.brandText }]}>Esqueci minha senha</Text>
         </Pressable>
         {error ? <Text style={[styles.error, { color: colors.dangerText }]} accessibilityLiveRegion="polite">{error}</Text> : null}
-        <Button title="Entrar na minha conta" onPress={handleLogin} loading={loading} disabled={!email.trim() || !password} haptic="medium" />
+        <Button title={loading ? 'Entrando…' : 'Entrar na minha conta'} onPress={handleLogin} loading={loading} disabled={!email.trim() || !password} haptic="medium" />
         <GoogleSignInButton
           onSignIn={loginWithGoogle}
           onSuccess={user => router.replace((user.onboardingCompleted ? '/(tabs)' : '/(auth)/profile-setup') as never)}
           onError={setError}
         />
-      </Animated.View>
+      </View>
 
       {keyboard ? null : (
-        <Animated.View style={{ opacity: formEntrance }}>
+        <View>
           <Pressable onPress={() => router.push('/(auth)/register')} style={styles.footer} accessibilityRole="link">
             <Text style={[styles.footerText, { color: colors.textMuted }]}>Ainda não tem conta? <Text style={{ color: colors.brandText, fontWeight: '600' }}>Criar agora</Text></Text>
           </Pressable>
-        </Animated.View>
+        </View>
       )}
       </View>
     </BaseScreen>

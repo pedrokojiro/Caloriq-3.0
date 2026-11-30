@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, Easing, Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import { CameraView, type CameraType, type FlashMode, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
@@ -13,18 +13,27 @@ import { triggerHaptic } from '../../src/utils/haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { layout } from '../../src/theme/layout';
 
+const CAMERA_TIMEOUT_MS = 12_000;
+const PHOTO_QUALITY = 0.55;
+// CameraX otherwise selects the highest resolution, including on high-megapixel cameras.
+const ANDROID_PICTURE_SIZE = '1600x1200';
+
 export default function ScannerScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const { globalColors } = useTheme();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const compact = height < 720 || width < 360;
   const cameraRef = useRef<CameraView>(null);
+  const captureInProgress = useRef(false);
+  const cameraSession = useRef(0);
   const permissionRequested = useRef(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
   const [cameraReady, setCameraReady] = useState(false);
+  const [cameraUnavailable, setCameraUnavailable] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingStep, setProcessingStep] = useState(0);
@@ -38,19 +47,31 @@ export default function ScannerScreen() {
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (isFocused && permission && !permission.granted && permission.canAskAgain && !permissionRequested.current) {
+      permissionRequested.current = true;
+      void requestPermission();
+    }
+  }, [isFocused, permission, requestPermission]);
+
+  useFocusEffect(useCallback(() => () => {
+    cameraSession.current += 1;
+    setCameraReady(false);
+    setCameraUnavailable(false);
+  }, []));
+
+  useEffect(() => {
+    if (!isFocused || !permission?.granted || cameraReady || cameraUnavailable) return;
+    const timer = setTimeout(() => setCameraUnavailable(true), CAMERA_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [cameraReady, cameraUnavailable, isFocused, permission?.granted]);
+
+  useEffect(() => {
     if (reduceMotion) {
       laserAnim.setValue(0.5);
       guidePulse.setValue(0.5);
       shutterPulse.setValue(0);
       return;
     }
-    if (permission && !permission.granted && permission.canAskAgain && !permissionRequested.current) {
-      permissionRequested.current = true;
-      void requestPermission();
-    }
-  }, [guidePulse, laserAnim, permission, reduceMotion, requestPermission, shutterPulse]);
-
-  useEffect(() => {
     const laserAnimation = Animated.loop(
       Animated.sequence([
         Animated.timing(laserAnim, { toValue: 1, duration: 2200, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
@@ -128,24 +149,63 @@ export default function ScannerScreen() {
   };
 
   const capturePhoto = async () => {
-    if (!cameraRef.current || !cameraReady || capturing || isProcessing) return;
-    void triggerHaptic('medium');
-    if (!reduceMotion) {
-      captureFlash.setValue(0.38);
-      Animated.timing(captureFlash, { toValue: 0, duration: 190, useNativeDriver: true }).start();
-    }
+    const camera = cameraRef.current;
+    if (!canCapture || captureInProgress.current || isProcessing) return;
+    const session = cameraSession.current;
+    captureInProgress.current = true;
     setCapturing(true);
+    void triggerHaptic('medium');
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.55, base64: true, shutterSound: true });
-      if (photo?.uri) await analyzeImage(photo.uri, photo.base64 || null);
+      if (canUseSystemCamera) {
+        const result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: PHOTO_QUALITY,
+          base64: true,
+        });
+        if (session === cameraSession.current && !result.canceled) {
+          const asset = result.assets[0];
+          if (!asset?.uri) throw new Error('A câmera não retornou uma foto.');
+          await analyzeImage(asset.uri, asset.base64 ?? null);
+        }
+        return;
+      }
+
+      if (!reduceMotion) {
+        captureFlash.setValue(0.38);
+        Animated.timing(captureFlash, { toValue: 0, duration: 190, useNativeDriver: true }).start();
+      }
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('A captura demorou demais.')), CAMERA_TIMEOUT_MS);
+      });
+      const photo = await Promise.race([
+        camera?.takePictureAsync({ quality: PHOTO_QUALITY, base64: true }),
+        timeout,
+      ]).finally(() => clearTimeout(timer));
+      if (session !== cameraSession.current) return;
+      if (!photo?.uri) throw new Error('A câmera não retornou uma foto.');
+      await analyzeImage(photo.uri, photo.base64 ?? null);
     } catch {
-      Alert.alert('Câmera indisponível', 'Não foi possível tirar a foto. Confira a permissão e tente novamente.');
+      if (session !== cameraSession.current) return;
+      setCameraReady(false);
+      setCameraUnavailable(true);
+      if (Platform.OS !== 'web') {
+        Alert.alert(
+          'Não foi possível tirar a foto',
+          cameraUnavailable
+            ? 'Tente novamente ou escolha uma foto da galeria.'
+            : 'Toque no botão de foto para abrir a câmera do celular.',
+        );
+      }
     } finally {
+      captureInProgress.current = false;
       setCapturing(false);
     }
   };
 
   const pickImage = async () => {
+    if (captureInProgress.current) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
@@ -162,6 +222,7 @@ export default function ScannerScreen() {
 
   const toggleFacing = () => {
     void triggerHaptic('selection');
+    setCameraReady(false);
     setFlash('off');
     setFacing(current => current === 'back' ? 'front' : 'back');
   };
@@ -191,11 +252,16 @@ export default function ScannerScreen() {
   // Estados explícitos: sem permissão, câmera iniciando e câmera pronta.
   // Enquadramento, laser e "IA pronta" só aparecem quando a câmera está realmente pronta.
   const granted = Boolean(permission?.granted);
-  const ready = granted && cameraReady;
+  const ready = granted && isFocused && cameraReady && !cameraUnavailable;
+  const canUseSystemCamera = granted && isFocused && cameraUnavailable && Platform.OS !== 'web';
+  const canCapture = ready || canUseSystemCamera;
+  const controlsBusy = capturing || isProcessing;
   const canAskAgain = permission?.canAskAgain !== false;
   const caption = !granted
     ? 'Libere a câmera ou escolha uma foto da galeria'
-    : !cameraReady ? 'Preparando a câmera…' : 'Toque para fotografar e analisar';
+    : cameraUnavailable
+      ? canUseSystemCamera ? 'Toque para abrir a câmera do celular' : 'Escolha uma foto da galeria'
+      : !cameraReady ? 'Preparando a câmera…' : 'Toque para fotografar e analisar';
   // Barra de abas + o botão central, que sobe 24dp acima dela.
   const bottomSpace = layout.tabBarHeight + Math.max(insets.bottom, 8);
 
@@ -211,12 +277,12 @@ export default function ScannerScreen() {
         </View>
         <Pressable
           onPress={toggleFlash}
-          disabled={!ready}
+          disabled={!ready || controlsBusy}
           style={[styles.topButton, flash === 'on' && styles.topButtonActive, !ready && styles.disabled]}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel={flash === 'on' ? 'Desligar lanterna' : 'Ligar lanterna'}
-          accessibilityState={{ disabled: !ready }}
+          accessibilityState={{ disabled: !ready || controlsBusy }}
         >
           <Ionicons name={flash === 'on' ? 'flash' : 'flash-off'} size={22} color={flash === 'on' ? '#FFD34E' : '#FFF'} />
         </Pressable>
@@ -224,8 +290,9 @@ export default function ScannerScreen() {
 
       <View style={[styles.stageShell, { paddingHorizontal: compact ? 12 : 16 }]}>
         <View style={[styles.cameraStage, { maxWidth: Math.min(width - (compact ? 24 : 32), 560) }]}>
-          {granted ? (
+          {granted && isFocused && !cameraUnavailable ? (
             <CameraView
+              key={facing}
               ref={cameraRef}
               style={StyleSheet.absoluteFill}
               facing={facing}
@@ -233,10 +300,15 @@ export default function ScannerScreen() {
               enableTorch={flash === 'on' && facing === 'back'}
               mode="picture"
               mirror={facing === 'front'}
+              animateShutter={false}
+              pictureSize={Platform.OS === 'android' ? ANDROID_PICTURE_SIZE : undefined}
               onCameraReady={() => setCameraReady(true)}
-              onMountError={() => setCameraReady(false)}
+              onMountError={() => {
+                setCameraReady(false);
+                setCameraUnavailable(true);
+              }}
             />
-          ) : (
+          ) : !granted ? (
             <View style={styles.centerState}>
               <View style={styles.stateIcon}><Ionicons name="camera-outline" size={30} color="#3DD68C" /></View>
               <Text style={styles.stateTitle}>Permita o acesso à câmera</Text>
@@ -249,9 +321,16 @@ export default function ScannerScreen() {
                 <Text style={styles.permissionButtonText}>{canAskAgain ? 'Liberar câmera' : 'Abrir configurações'}</Text>
               </Pressable>
             </View>
-          )}
+          ) : null}
 
-          {granted && !cameraReady ? (
+          {granted && cameraUnavailable ? (
+            <View style={styles.centerState} accessibilityLiveRegion="polite">
+              <Text style={styles.stateTitle}>Prévia da câmera indisponível</Text>
+              <Text style={styles.stateText}>
+                {canUseSystemCamera ? 'Use a câmera do celular ou escolha uma foto da galeria.' : 'Escolha uma foto da galeria para analisar.'}
+              </Text>
+            </View>
+          ) : granted && !cameraReady ? (
             <View style={[styles.centerState, styles.loadingState]} accessibilityLiveRegion="polite">
               <ActivityIndicator size="large" color="#3DD68C" />
               <Text style={styles.loadingText}>Preparando câmera…</Text>
@@ -285,7 +364,7 @@ export default function ScannerScreen() {
 
       <View style={[styles.controls, { paddingTop: compact ? 8 : 12, paddingBottom: bottomSpace + 28 }]}>
         <View style={styles.controlsRow}>
-          <Pressable onPress={() => void pickImage()} style={styles.sideControl} disabled={isProcessing} accessibilityRole="button" accessibilityLabel="Escolher foto da galeria">
+          <Pressable onPress={() => void pickImage()} style={styles.sideControl} disabled={controlsBusy} accessibilityRole="button" accessibilityLabel="Escolher foto da galeria">
             <Ionicons name="images-outline" size={26} color="#FFF" />
             <Text style={styles.sideControlText}>Galeria</Text>
           </Pressable>
@@ -302,16 +381,16 @@ export default function ScannerScreen() {
                 onPress={() => void capturePhoto()}
                 onPressIn={() => animateShutter(0.84)}
                 onPressOut={() => animateShutter(1)}
-                disabled={!ready || capturing || isProcessing}
-                style={[styles.shutterOuter, !ready && styles.shutterOuterDisabled]}
+                disabled={!canCapture || controlsBusy}
+                style={[styles.shutterOuter, !canCapture && styles.shutterOuterDisabled]}
                 accessibilityRole="button"
                 accessibilityLabel="Fotografar e analisar refeição"
-                accessibilityState={{ disabled: !ready || capturing || isProcessing }}
+                accessibilityState={{ disabled: !canCapture || controlsBusy }}
               >
-                <View style={[styles.shutterInner, !ready && styles.shutterInnerDisabled]}>
-                  {capturing || (granted && !cameraReady)
-                    ? <ActivityIndicator color={ready ? '#0D1117' : '#A3ADA7'} />
-                    : <Ionicons name="camera" size={26} color={ready ? '#0D1117' : '#A3ADA7'} />}
+                <View style={[styles.shutterInner, !canCapture && styles.shutterInnerDisabled]}>
+                  {capturing || (granted && !cameraReady && !cameraUnavailable)
+                    ? <ActivityIndicator color={canCapture ? '#0D1117' : '#A3ADA7'} />
+                    : <Ionicons name="camera" size={26} color={canCapture ? '#0D1117' : '#A3ADA7'} />}
                 </View>
               </Pressable>
             </Animated.View>
@@ -320,10 +399,10 @@ export default function ScannerScreen() {
           <Pressable
             onPress={toggleFacing}
             style={[styles.sideControl, !ready && styles.disabled]}
-            disabled={isProcessing || !ready}
+            disabled={controlsBusy || !ready}
             accessibilityRole="button"
             accessibilityLabel="Inverter câmera"
-            accessibilityState={{ disabled: isProcessing || !ready }}
+            accessibilityState={{ disabled: controlsBusy || !ready }}
           >
             <Ionicons name="camera-reverse-outline" size={27} color="#FFF" />
             <Text style={styles.sideControlText}>Inverter</Text>
